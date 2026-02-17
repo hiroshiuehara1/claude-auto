@@ -15,7 +15,7 @@ When using Claude Code with a Pro/Max subscription, you hit usage limits that re
 ## Install
 
 ```bash
-git clone https://github.com/YOUR_USERNAME/claude-auto.git
+git clone https://github.com/hiroshiuehara1/claude-auto.git
 cd claude-auto
 bash install.sh
 ```
