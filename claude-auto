@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+# claude-auto: Auto-resume Claude Code after rate limits
+#
+# Usage:
+#   claude-auto                          # starts claude, auto-resumes after limits
+#   claude-auto --model opus             # with arguments
+#   CLAUDE_AUTO_WAIT=120 claude-auto     # custom wait (2 hours)
+#   CLAUDE_AUTO_RETRIES=3 claude-auto    # max 3 retries
+#   CLAUDE_AUTO_CONFIRM=0 claude-auto    # skip confirmation prompt (always resume)
+
+WAIT_MINUTES="${CLAUDE_AUTO_WAIT:-300}"  # Default 5 hours (300 min)
+MAX_RETRIES="${CLAUDE_AUTO_RETRIES:-5}"
+CONFIRM_TIMEOUT="${CLAUDE_AUTO_CONFIRM:-30}"  # Seconds before auto-resume (0 = skip prompt)
+RETRY_COUNT=0
+FIRST_RUN=true
+
+timestamp() {
+  date '+%Y-%m-%d %H:%M:%S'
+}
+
+# Clean exit on Ctrl+C
+trap 'echo ""; echo "[claude-auto] $(timestamp) Stopped by user."; exit 0' INT
+
+while true; do
+  if [ "$FIRST_RUN" = true ]; then
+    echo "[claude-auto] $(timestamp) Starting Claude Code..."
+    claude "$@"
+    FIRST_RUN=false
+  else
+    echo "[claude-auto] $(timestamp) Resuming previous session..."
+    claude --continue
+  fi
+
+  EXIT_CODE=$?
+  RETRY_COUNT=$((RETRY_COUNT + 1))
+
+  echo ""
+  echo "[claude-auto] $(timestamp) Claude Code exited (code: $EXIT_CODE). [retry $RETRY_COUNT/$MAX_RETRIES]"
+
+  if [ $RETRY_COUNT -ge $MAX_RETRIES ]; then
+    echo "[claude-auto] Max retries reached. Stopping."
+    break
+  fi
+
+  # Confirmation prompt (skip if CLAUDE_AUTO_CONFIRM=0)
+  if [ "$CONFIRM_TIMEOUT" -gt 0 ] 2>/dev/null; then
+    echo -n "[claude-auto] Auto-resume in ${CONFIRM_TIMEOUT}s — press Enter to resume now, 'q' to quit: "
+    if read -t "$CONFIRM_TIMEOUT" -r response; then
+      if [[ "$response" =~ ^[qQ] ]]; then
+        echo "[claude-auto] $(timestamp) Quit by user."
+        exit 0
+      fi
+      # Enter pressed — skip wait, resume immediately
+      echo "[claude-auto] Resuming immediately..."
+      continue
+    fi
+    echo ""  # newline after timeout
+  fi
+
+  # Countdown timer
+  TOTAL_SECONDS=$((WAIT_MINUTES * 60))
+  RESUME_TIME=$(date -v "+${TOTAL_SECONDS}S" '+%H:%M' 2>/dev/null || date -d "+${TOTAL_SECONDS} seconds" '+%H:%M' 2>/dev/null || echo "~${WAIT_MINUTES}min")
+  echo "[claude-auto] Will auto-resume at ${RESUME_TIME}. Press Ctrl+C to cancel."
+  echo ""
+
+  REMAINING=$TOTAL_SECONDS
+  while [ $REMAINING -gt 0 ]; do
+    HOURS=$((REMAINING / 3600))
+    MINS=$(( (REMAINING % 3600) / 60 ))
+    SECS=$((REMAINING % 60))
+    printf "\r[claude-auto] Resuming in %02d:%02d:%02d " $HOURS $MINS $SECS
+    sleep 1
+    REMAINING=$((REMAINING - 1))
+  done
+  printf "\r[claude-auto] Resuming now...          \n"
+done
